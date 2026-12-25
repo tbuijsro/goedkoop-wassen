@@ -27,19 +27,7 @@ h1{font-size:17px;font-weight:400;color:var(--soft);margin:0}
 #lijnen span{position:absolute;left:0;right:0;border-top:1px dashed var(--line);font-size:14px;color:var(--soft)}
 #lijnen em{position:absolute;left:-34px;top:-11px;font-style:normal}
 #uren span{position:absolute;bottom:0;transform:translateX(-50%);font-size:14px;color:var(--soft)}
-#kwartier{color:var(--soft);font-size:16px;margin:8px 0 0;min-height:24px}
-details{margin:0 0 24px}
-summary{min-height:46px;display:flex;align-items:center;cursor:pointer;border-bottom:1px solid var(--track)}
-summary::after{content:'+';margin-left:auto;font-size:24px}
-details[open] summary::after{content:'\2212'}
-table{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums}
-th,td{text-align:right;padding:7px 4px;font-weight:400}
-th{color:var(--soft)}th:first-child{text-align:left}
-td.aan{color:var(--on);background:var(--acc)}
-ul{list-style:none;margin:24px 0;padding:0}
-li{display:grid;grid-template-columns:1fr 104px 64px;padding:11px 0;border-bottom:1px solid var(--track);font-variant-numeric:tabular-nums}
-li b,li :last-child{text-align:right}
-li.aan{color:var(--acc);font-weight:700}
+#kwartier{color:var(--soft);font-size:16px;margin:8px 0 28px;min-height:24px}
 fieldset{border:0;margin:0 0 16px;padding:0;display:flex;gap:8px;flex-wrap:wrap}
 legend{color:var(--soft);font-size:15px;padding:0 0 8px}
 button{font:inherit;color:#fff;background:none;border:1px solid var(--line);border-radius:24px;min-height:46px;padding:0 18px}
@@ -59,8 +47,6 @@ small{display:block;color:var(--soft);font-size:14px;margin-top:22px}
   <p id="melding" hidden></p>
   <div id="grafiek"><div id="lijnen"></div><div id="staven" role="img" aria-label="Stroomprijs per kwartier"></div><div id="uren"></div></div>
   <p id="kwartier"></p>
-  <ul id="lijst"></ul>
-  <details><summary>Alle prijzen per kwartier</summary><table><thead><tr><th>uur</th><th>:00</th><th>:15</th><th>:30</th><th>:45</th></tr></thead><tbody id="tabel"></tbody></table></details>
   <fieldset id="duur"><legend>Hoe lang duurt de was?</legend>
     <button type="button" data-u="1">1 uur</button><button type="button" data-u="2">2 uur</button><button type="button" data-u="3">3 uur</button></fieldset>
   <small>Binnen de periode kost een was hoogstens 2 ct per kWh meer dan op het goedkoopste moment. Prijzen per kWh, met energiebelasting en btw. De opslag van je leverancier zit er niet in. Prijzen van EnergyZero. De prijzen van morgen komen meestal in de loop van de middag.</small>
@@ -150,22 +136,6 @@ small{display:block;color:var(--soft);font-size:14px;margin-top:22px}
     const stap = komend.length > 64 ? 6 : 3;
     $('uren').replaceChildren(...komend.flatMap(([t], i) => { const x = i / komend.length * 100; return klok(t).endsWith(':00') && lokaal(t).uur % stap === 0 && x > 3 && x < 95 ? [merk(klok(t), 'left', x + '%')] : []; }));
     $('kwartier').textContent = komend.length ? 'Nu ' + precies(komend[0][1]) + ' ct. Tik op de grafiek voor een ander kwartier.' : '';
-    const rijen = new Map();
-    for (const [t, p] of komend) { const u = Math.floor(t / UUR) * UUR; if (!rijen.has(u)) rijen.set(u, Array(4).fill(null)); rijen.get(u)[(t - u) / KWART] = [t, p]; }
-    $('tabel').replaceChildren(...[...rijen].map(([u, vier]) => {
-      const tr = document.createElement('tr'), th = document.createElement('th');
-      th.textContent = (lokaal(u).dag > nu ? 'morgen ' : '') + klok(u).slice(0, 2);
-      tr.append(th, ...vier.map(v => { const td = document.createElement('td'); if (v) { td.textContent = precies(v[1]); if (binnen(v[0])) td.className = 'aan'; } return td; }));
-      return tr;
-    }));
-    const groepen = new Map();
-    for (const s of starts) groepen.set(s.deel, [...(groepen.get(s.deel) ?? []), s]);
-    $('lijst').replaceChildren(...[...groepen.values()].map(min).map(s => {
-      const li = document.createElement('li');
-      for (const [tag, tekst] of [['span', s.deel], ['b', s.n ? 'over ' + s.n + ' uur' : 'nu'], ['span', ct(s.p)]]) { const e = document.createElement(tag); e.textContent = tekst; li.append(e); }
-      if (s.n >= van.n && s.n <= tot.n) li.className = 'aan';
-      return li;
-    }));
   }
 
   $('staven').addEventListener('pointerdown', e => {
