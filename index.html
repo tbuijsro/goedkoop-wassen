@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Goedkoop wassen</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#6B2AA0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#351251" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'%3E%3Crect width='96' height='96' rx='20' fill='%236B2AA0'/%3E%3Crect x='20' y='14' width='56' height='68' rx='8' fill='%23fff'/%3E%3Ccircle cx='48' cy='54' r='19' fill='%236B2AA0'/%3E%3Ccircle cx='48' cy='54' r='12' fill='%23FFC9E1'/%3E%3Ccircle cx='30' cy='24' r='4' fill='%236B2AA0'/%3E%3C/svg%3E">
+<style>
+:root{color-scheme:light dark;--bg:#6B2AA0;--soft:#E6DAF0;--track:#8B58B6;--line:#A37BC4;--acc:#FFC9E1;--on:#451B69}
+@media(prefers-color-scheme:dark){:root{--bg:#351251;--soft:#CBC0D5;--track:#644483;--line:#8C72A2}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:#fff;font:17px/1.45 system-ui,Roboto,sans-serif}
+main{max-width:520px;margin:auto;padding:28px 22px 36px}
+h1{font-size:17px;font-weight:400;color:var(--soft);margin:0}
+#tijd{font-size:72px;line-height:1.1;font-weight:700;margin:4px 0 0}
+#wanneer{font-size:22px;color:var(--soft);margin:0}
+#prijs{font-size:22px;font-weight:600;color:var(--acc);margin:2px 0 26px}
+#staven{display:flex;align-items:flex-end;height:130px;gap:2px}
+#staven i{flex:1;background:var(--track);border-radius:3px 3px 0 0;min-height:5px}
+#staven i.aan{background:var(--acc)}
+.as{display:flex;justify-content:space-between;color:var(--soft);font-size:15px;padding-top:6px;border-top:2px solid var(--line)}
+ul{list-style:none;margin:24px 0;padding:0}
+li{display:grid;grid-template-columns:1fr 64px 72px;padding:11px 0;border-bottom:1px solid var(--track);font-variant-numeric:tabular-nums}
+li b,li :last-child{text-align:right}
+li.aan{color:var(--acc);font-weight:700}
+fieldset{border:0;margin:0 0 16px;padding:0;display:flex;gap:8px;flex-wrap:wrap}
+legend{color:var(--soft);font-size:15px;padding:0 0 8px}
+button{font:inherit;color:#fff;background:none;border:1px solid var(--line);border-radius:24px;min-height:46px;padding:0 18px}
+button[aria-pressed=true]{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:600}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+small{display:block;color:var(--soft);font-size:14px;margin-top:22px}
+#melding{color:var(--acc);margin:0 0 14px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Wasmachine goedkoopst</h1>
+  <p id="tijd" aria-live="polite">…</p>
+  <p id="wanneer">Prijzen ophalen</p>
+  <p id="prijs">&nbsp;</p>
+  <p id="melding" hidden></p>
+  <div id="staven" role="img" aria-label="Stroomprijs per uur"></div>
+  <div class="as"><span id="begin">nu</span><span id="eind"></span></div>
+  <ul id="lijst"></ul>
+  <fieldset id="duur"><legend>Hoe lang duurt de was?</legend>
+    <button type="button" data-u="1">1 uur</button><button type="button" data-u="2">2 uur</button><button type="button" data-u="3">3 uur</button></fieldset>
+  <fieldset><legend>Slaap</legend><button type="button" id="nacht">Niet tussen 23 en 7 uur</button></fieldset>
+  <small>Beursprijs met btw, zonder energiebelasting en opslag van de leverancier. Prijzen van EnergyZero. De prijzen van morgen komen meestal in de loop van de middag.</small>
+</main>
+<script>
+{
+  const UUR = 36e5, $ = id => document.getElementById(id);
+  const lees = (k, d) => { try { return JSON.parse(localStorage.getItem('was-' + k)) ?? d; } catch { return d; } };
+  const bewaar = (k, v) => { try { localStorage.setItem('was-' + k, JSON.stringify(v)); } catch {} };
+  const delen = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
+  const lokaal = t => { const p = {}; for (const x of delen.formatToParts(new Date(t))) p[x.type] = x.value; return { dag: p.year + p.month + p.day, uur: +p.hour }; };
+  const klok = t => String(lokaal(t).uur).padStart(2, '0') + ':00';
+  const ct = p => Math.round(p) + ' ct';
+  const DEEL = [[7, 'vannacht', 'vannacht'], [12, 'vanochtend', 'morgenochtend'], [18, 'vanmiddag', 'morgenmiddag'], [24, 'vanavond', 'morgenavond']];
+
+  let uren = lees('prijzen', []), duur = lees('duur', 2), stil = lees('stil', false), mislukt = false, bezig = false;
+  if (!Array.isArray(uren)) uren = [];
+  if (![1, 2, 3].includes(duur)) duur = 2;
+
+  function teken() {
+    const h0 = Math.floor(Date.now() / UUR) * UUR, komend = uren.filter(([t]) => t >= h0), prijs = new Map(komend), nu = lokaal(h0).dag;
+    for (const b of $('duur').querySelectorAll('button')) b.setAttribute('aria-pressed', +b.dataset.u === duur);
+    $('nacht').setAttribute('aria-pressed', stil);
+    const starts = [];
+    for (const [t] of komend) {
+      const reeks = Array.from({ length: duur }, (_, i) => t + i * UUR);
+      if (!reeks.every(x => prijs.has(x))) continue;
+      if (stil && reeks.some(x => { const u = lokaal(x).uur; return u >= 23 || u < 7; })) continue;
+      const l = lokaal(t), deel = DEEL.find(d => l.uur < d[0])[l.dag > nu ? 2 : 1];
+      starts.push({ t, deel, p: Math.round(reeks.reduce((s, x) => s + prijs.get(x), 0) / duur * 100) / 100 });
+    }
+    $('melding').hidden = !mislukt || !starts.length;
+    $('melding').textContent = 'Bijwerken lukt nu niet. Dit zijn de laatst opgehaalde prijzen.';
+    const min = r => r.reduce((a, b) => b.p < a.p ? b : a), beste = starts.length ? min(starts) : null;
+    if (!beste) {
+      $('tijd').textContent = bezig ? '…' : 'Later';
+      $('wanneer').textContent = bezig ? 'Prijzen ophalen' : komend.length ? 'Geen passende tijd in de bekende uren' : 'Geen prijzen. Controleer je internet en open de pagina opnieuw.';
+      $('prijs').textContent = '\u00a0';
+    } else {
+      const direct = beste.t === h0;
+      $('tijd').textContent = direct ? 'Nu aan' : klok(beste.t);
+      $('wanneer').textContent = direct ? 'dit is het goedkoopste moment' : beste.deel;
+      $('prijs').textContent = ct(beste.p) + ' per kWh';
+    }
+    const laag = Math.min(0, ...komend.map(x => x[1])), hoog = Math.max(1, ...komend.map(x => x[1]));
+    $('staven').replaceChildren(...komend.map(([t, p]) => {
+      const i = document.createElement('i');
+      i.style.height = Math.max(4, (p - laag) / (hoog - laag) * 100) + '%';
+      i.title = klok(t) + ' ' + ct(p);
+      if (beste && t >= beste.t && t < beste.t + duur * UUR) i.className = 'aan';
+      return i;
+    }));
+    $('begin').textContent = komend.length && komend[0][0] === h0 ? 'nu ' + ct(komend[0][1]) : 'nu';
+    $('eind').textContent = komend.length ? 'tot ' + klok(komend.at(-1)[0] + UUR) : '';
+    const groepen = new Map();
+    for (const s of starts) groepen.set(s.deel, [...(groepen.get(s.deel) ?? []), s]);
+    $('lijst').replaceChildren(...[...groepen.values()].map(min).map(s => {
+      const li = document.createElement('li');
+      for (const [tag, tekst] of [['span', s.deel], ['b', s.t === h0 ? 'nu' : klok(s.t)], ['span', ct(s.p)]]) { const e = document.createElement(tag); e.textContent = tekst; li.append(e); }
+      if (s.t === beste.t) li.className = 'aan';
+      return li;
+    }));
+  }
+
+  let laatst = 0;
+  async function haal() {
+    if (bezig) return;
+    bezig = true; laatst = Date.now(); teken();
+    try {
+      const h0 = Math.floor(Date.now() / UUR) * UUR, van = h0 - lokaal(h0).uur * UUR;
+      const r = await fetch('https://api.energyzero.nl/v1/energyprices?fromDate=' + new Date(van).toISOString() + '&tillDate=' + new Date(van + 48 * UUR - 1).toISOString() + '&interval=4&usageType=1&inclBtw=true', { cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status);
+      const nieuw = ((await r.json()).Prices ?? []).map(p => [Date.parse(p.readingDate), p.price * 100]).filter(([t, p]) => Number.isFinite(t) && Number.isFinite(p)).sort((a, b) => a[0] - b[0]);
+      if (!nieuw.some(([t]) => t >= h0)) throw new Error('leeg');
+      uren = nieuw; mislukt = false; bewaar('prijzen', uren);
+    } catch { mislukt = true; }
+    bezig = false; teken();
+  }
+
+  $('duur').addEventListener('click', e => { const u = +e.target.dataset?.u; if (u) { duur = u; bewaar('duur', duur); teken(); } });
+  $('nacht').addEventListener('click', () => { stil = !stil; bewaar('stil', stil); teken(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { teken(); if (Date.now() - laatst > 6e5) haal(); } });
+  setInterval(() => { if (document.hidden) return; teken(); if (Date.now() - laatst > 18e5) haal(); }, 6e4);
+  haal();
+}
+</script>
+</body>
+</html>
