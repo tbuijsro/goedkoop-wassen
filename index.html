@@ -49,7 +49,7 @@ small{display:block;color:var(--soft);font-size:14px;margin-top:22px}
   <p id="kwartier"></p>
   <fieldset id="duur"><legend>Hoe lang duurt de was?</legend>
     <button type="button" data-u="1">1 uur</button><button type="button" data-u="2">2 uur</button><button type="button" data-u="3">3 uur</button></fieldset>
-  <small>Binnen de periode kost een was hoogstens 2 ct per kWh meer dan op het goedkoopste moment. Prijzen per kWh, met energiebelasting en btw. De opslag van je leverancier zit er niet in. Prijzen van EnergyZero. De prijzen van morgen komen meestal in de loop van de middag.</small>
+  <small>Binnen de periode kost een was hoogstens 2 ct per kWh meer dan op het goedkoopste moment. Prijzen per kWh, met energiebelasting, btw en 2 ct opslag van Zonneplan. Beursprijzen via EnergyZero. De prijzen van morgen komen meestal in de loop van de middag.</small>
 </main>
 <script>
 {
@@ -59,13 +59,14 @@ small{display:block;color:var(--soft);font-size:14px;margin-top:22px}
   const delen = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
   const lokaal = t => { const p = {}; for (const x of delen.formatToParts(new Date(t))) p[x.type] = x.value; return { dag: p.year + p.month + p.day, uur: +p.hour }; };
   const klok = t => String(lokaal(t).uur).padStart(2, '0') + ':' + String(new Date(t).getMinutes()).padStart(2, '0');
+  const OPSLAG = 2;   // inkoopvergoeding van Zonneplan in cent per kWh, met btw (stand december 2026)
   const MARGE = 2;   // starttijden tot 2 cent per kWh boven de laagste prijs tellen als even goed
   const MAX_TIMER = 24;   // de meeste timers gaan tot 24 uur
   const precies = p => p.toFixed(1).replace('.', ',');
   const ct = p => Math.round(p) + ' ct';
   const DEEL = [[7, 'vannacht', 'vannacht'], [12, 'vanochtend', 'morgenochtend'], [18, 'vanmiddag', 'morgenmiddag'], [24, 'vanavond', 'morgenavond']];
 
-  let uren = lees('kwartieren', []), duur = lees('duur', 2), mislukt = false, bezig = false;
+  let uren = lees('zonneplan', []), duur = lees('duur', 2), mislukt = false, bezig = false;
   if (!Array.isArray(uren)) uren = [];
   if (![1, 2, 3].includes(duur)) duur = 2;
 
@@ -153,14 +154,14 @@ small{display:block;color:var(--soft);font-size:14px;margin-top:22px}
       const dag = async d => {
         const r = await fetch('https://public.api.energyzero.nl/public/v1/prices?energyType=ENERGY_TYPE_ELECTRICITY&date=' + d.dag.slice(6) + '-' + d.dag.slice(4, 6) + '-' + d.dag.slice(0, 4) + '&interval=INTERVAL_QUARTER', { cache: 'no-store' });
         if (!r.ok) throw new Error(r.status);
-        for (const x of (await r.json()).all_in_with_vat ?? []) alles.set(Date.parse(x.start), Number(x.price?.value ?? NaN) * 100);   // met energiebelasting en btw
+        for (const x of (await r.json()).all_in_with_vat ?? []) alles.set(Date.parse(x.start), Number(x.price?.value ?? NaN) * 100 + OPSLAG);   // met energiebelasting, btw en opslag
       };
       const vandaag = lokaal(h0); let m = h0; while (lokaal(m).dag === vandaag.dag) m += UUR;
       const uitslag = await Promise.allSettled([dag(vandaag), dag(lokaal(m))]);
       if (uitslag[0].status === 'rejected') throw uitslag[0].reason;
       const nieuw = [...alles].filter(([t, p]) => Number.isFinite(t) && Number.isFinite(p)).sort((a, b) => a[0] - b[0]);
       if (!nieuw.some(([t]) => t >= h0)) throw new Error('leeg');
-      uren = nieuw; mislukt = false; bewaar('kwartieren', uren);
+      uren = nieuw; mislukt = false; bewaar('zonneplan', uren);
     } catch { mislukt = true; }
     bezig = false; teken();
   }
