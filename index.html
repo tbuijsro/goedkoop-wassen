@@ -15,15 +15,15 @@
 body{margin:0;background:var(--bg);color:#fff;font:17px/1.45 system-ui,Roboto,sans-serif}
 main{max-width:520px;margin:auto;padding:28px 22px 36px}
 h1{font-size:17px;font-weight:400;color:var(--soft);margin:0}
-#tijd{font-size:72px;line-height:1.1;font-weight:700;margin:4px 0 0}
-#wanneer{font-size:22px;color:var(--soft);margin:0}
+#tijd{font-size:clamp(52px,17vw,72px);line-height:1.1;font-weight:700;margin:4px 0 0}
+#wanneer{font-size:clamp(18px,5.4vw,22px);color:var(--soft);margin:0}
 #prijs{font-size:22px;font-weight:600;color:var(--acc);margin:2px 0 26px}
 #staven{display:flex;align-items:flex-end;height:130px;gap:2px}
 #staven i{flex:1;background:var(--track);border-radius:3px 3px 0 0;min-height:5px}
 #staven i.aan{background:var(--acc)}
 .as{display:flex;justify-content:space-between;color:var(--soft);font-size:15px;padding-top:6px;border-top:2px solid var(--line)}
 ul{list-style:none;margin:24px 0;padding:0}
-li{display:grid;grid-template-columns:1fr 64px 72px;padding:11px 0;border-bottom:1px solid var(--track);font-variant-numeric:tabular-nums}
+li{display:grid;grid-template-columns:1fr 104px 64px;padding:11px 0;border-bottom:1px solid var(--track);font-variant-numeric:tabular-nums}
 li b,li :last-child{text-align:right}
 li.aan{color:var(--acc);font-weight:700}
 fieldset{border:0;margin:0 0 16px;padding:0;display:flex;gap:8px;flex-wrap:wrap}
@@ -37,7 +37,7 @@ small{display:block;color:var(--soft);font-size:14px;margin-top:22px}
 </head>
 <body>
 <main>
-  <h1>Wasmachine goedkoopst</h1>
+  <h1 id="kop">Wasmachine</h1>
   <p id="tijd" aria-live="polite">…</p>
   <p id="wanneer">Prijzen ophalen</p>
   <p id="prijs">&nbsp;</p>
@@ -47,7 +47,6 @@ small{display:block;color:var(--soft);font-size:14px;margin-top:22px}
   <ul id="lijst"></ul>
   <fieldset id="duur"><legend>Hoe lang duurt de was?</legend>
     <button type="button" data-u="1">1 uur</button><button type="button" data-u="2">2 uur</button><button type="button" data-u="3">3 uur</button></fieldset>
-  <fieldset><legend>Slaap</legend><button type="button" id="nacht">Niet tussen 23 en 7 uur</button></fieldset>
   <small>Beursprijs met btw, zonder energiebelasting en opslag van de leverancier. Prijzen van EnergyZero. De prijzen van morgen komen meestal in de loop van de middag.</small>
 </main>
 <script>
@@ -57,37 +56,43 @@ small{display:block;color:var(--soft);font-size:14px;margin-top:22px}
   const bewaar = (k, v) => { try { localStorage.setItem('was-' + k, JSON.stringify(v)); } catch {} };
   const delen = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
   const lokaal = t => { const p = {}; for (const x of delen.formatToParts(new Date(t))) p[x.type] = x.value; return { dag: p.year + p.month + p.day, uur: +p.hour }; };
-  const klok = t => String(lokaal(t).uur).padStart(2, '0') + ':00';
+  const klok = t => String(lokaal(t).uur).padStart(2, '0') + ':' + String(new Date(t).getMinutes()).padStart(2, '0');
+  const MAX_TIMER = 24;   // de meeste timers gaan tot 24 uur
   const ct = p => Math.round(p) + ' ct';
   const DEEL = [[7, 'vannacht', 'vannacht'], [12, 'vanochtend', 'morgenochtend'], [18, 'vanmiddag', 'morgenmiddag'], [24, 'vanavond', 'morgenavond']];
 
-  let uren = lees('prijzen', []), duur = lees('duur', 2), stil = lees('stil', false), mislukt = false, bezig = false;
+  let uren = lees('prijzen', []), duur = lees('duur', 2), mislukt = false, bezig = false;
   if (!Array.isArray(uren)) uren = [];
   if (![1, 2, 3].includes(duur)) duur = 2;
 
   function teken() {
     const h0 = Math.floor(Date.now() / UUR) * UUR, komend = uren.filter(([t]) => t >= h0), prijs = new Map(komend), nu = lokaal(h0).dag;
     for (const b of $('duur').querySelectorAll('button')) b.setAttribute('aria-pressed', +b.dataset.u === duur);
-    $('nacht').setAttribute('aria-pressed', stil);
-    const starts = [];
-    for (const [t] of komend) {
-      const reeks = Array.from({ length: duur }, (_, i) => t + i * UUR);
-      if (!reeks.every(x => prijs.has(x))) continue;
-      if (stil && reeks.some(x => { const u = lokaal(x).uur; return u >= 23 || u < 7; })) continue;
+    const starts = [], straks = Math.floor(Date.now() / 6e4) * 6e4;
+    // De timer telt hele uren vanaf nu. Een was die om 11:40 start, telt dus 20 minuten van het ene uur en 40 van het laatste.
+    for (let n = 0; n <= MAX_TIMER; n++) {
+      const t = straks + n * UUR, eind = t + duur * UUR;
+      let som = 0, compleet = true;
+      for (let u = Math.floor(t / UUR) * UUR; u < eind; u += UUR) {
+        if (!prijs.has(u)) { compleet = false; break; }
+        som += prijs.get(u) * (Math.min(eind, u + UUR) - Math.max(t, u)) / UUR;
+      }
+      if (!compleet) break;
       const l = lokaal(t), deel = DEEL.find(d => l.uur < d[0])[l.dag > nu ? 2 : 1];
-      starts.push({ t, deel, p: Math.round(reeks.reduce((s, x) => s + prijs.get(x), 0) / duur * 100) / 100 });
+      starts.push({ n, t, eind, deel, p: Math.round(som / duur * 100) / 100 });
     }
     $('melding').hidden = !mislukt || !starts.length;
     $('melding').textContent = 'Bijwerken lukt nu niet. Dit zijn de laatst opgehaalde prijzen.';
     const min = r => r.reduce((a, b) => b.p < a.p ? b : a), beste = starts.length ? min(starts) : null;
+    $('kop').textContent = beste?.n ? 'Zet de timer van de wasmachine op' : 'Wasmachine';
     if (!beste) {
       $('tijd').textContent = bezig ? '…' : 'Later';
       $('wanneer').textContent = bezig ? 'Prijzen ophalen' : komend.length ? 'Geen passende tijd in de bekende uren' : 'Geen prijzen. Controleer je internet en open de pagina opnieuw.';
       $('prijs').textContent = '\u00a0';
     } else {
-      const direct = beste.t === h0;
-      $('tijd').textContent = direct ? 'Nu aan' : klok(beste.t);
-      $('wanneer').textContent = direct ? 'dit is het goedkoopste moment' : beste.deel;
+      const direct = beste.n === 0;
+      $('tijd').textContent = direct ? 'Nu aan' : beste.n + ' uur';
+      $('wanneer').textContent = direct ? 'zonder timer, klaar om ' + klok(beste.eind) : beste.deel + ', ' + klok(beste.t) + ' tot ' + klok(beste.eind);
       $('prijs').textContent = ct(beste.p) + ' per kWh';
     }
     const laag = Math.min(0, ...komend.map(x => x[1])), hoog = Math.max(1, ...komend.map(x => x[1]));
@@ -95,7 +100,7 @@ small{display:block;color:var(--soft);font-size:14px;margin-top:22px}
       const i = document.createElement('i');
       i.style.height = Math.max(4, (p - laag) / (hoog - laag) * 100) + '%';
       i.title = klok(t) + ' ' + ct(p);
-      if (beste && t >= beste.t && t < beste.t + duur * UUR) i.className = 'aan';
+      if (beste && Math.min(beste.eind, t + UUR) - Math.max(beste.t, t) >= UUR / 2) i.className = 'aan';
       return i;
     }));
     $('begin').textContent = komend.length && komend[0][0] === h0 ? 'nu ' + ct(komend[0][1]) : 'nu';
@@ -104,8 +109,8 @@ small{display:block;color:var(--soft);font-size:14px;margin-top:22px}
     for (const s of starts) groepen.set(s.deel, [...(groepen.get(s.deel) ?? []), s]);
     $('lijst').replaceChildren(...[...groepen.values()].map(min).map(s => {
       const li = document.createElement('li');
-      for (const [tag, tekst] of [['span', s.deel], ['b', s.t === h0 ? 'nu' : klok(s.t)], ['span', ct(s.p)]]) { const e = document.createElement(tag); e.textContent = tekst; li.append(e); }
-      if (s.t === beste.t) li.className = 'aan';
+      for (const [tag, tekst] of [['span', s.deel], ['b', s.n ? 'over ' + s.n + ' uur' : 'nu'], ['span', ct(s.p)]]) { const e = document.createElement(tag); e.textContent = tekst; li.append(e); }
+      if (s.n === beste.n) li.className = 'aan';
       return li;
     }));
   }
@@ -126,7 +131,6 @@ small{display:block;color:var(--soft);font-size:14px;margin-top:22px}
   }
 
   $('duur').addEventListener('click', e => { const u = +e.target.dataset?.u; if (u) { duur = u; bewaar('duur', duur); teken(); } });
-  $('nacht').addEventListener('click', () => { stil = !stil; bewaar('stil', stil); teken(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { teken(); if (Date.now() - laatst > 6e5) haal(); } });
   setInterval(() => { if (document.hidden) return; teken(); if (Date.now() - laatst > 18e5) haal(); }, 6e4);
   haal();
