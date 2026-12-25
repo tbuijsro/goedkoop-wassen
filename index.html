@@ -20,10 +20,22 @@ h1{font-size:17px;font-weight:400;color:var(--soft);margin:0}
 #wanneer{font-size:clamp(18px,5.4vw,22px);color:var(--soft);margin:0}
 #prijs{font-size:22px;font-weight:600;color:var(--acc);margin:2px 0 0}
 #laagst{color:var(--soft);font-size:16px;margin:4px 0 26px;min-height:24px}
-#staven{display:flex;align-items:flex-end;height:130px;gap:2px}
-#staven i{flex:1;background:var(--track);border-radius:3px 3px 0 0;min-height:5px}
+#grafiek{position:relative;height:170px;margin-left:34px}
+#staven{position:absolute;inset:0 0 24px;display:flex;align-items:flex-end;border-bottom:2px solid var(--line)}
+#staven i{flex:1;background:var(--track);min-height:2px}
 #staven i.aan{background:var(--acc)}
-.as{display:flex;justify-content:space-between;color:var(--soft);font-size:15px;padding-top:6px;border-top:2px solid var(--line)}
+#lijnen span{position:absolute;left:0;right:0;border-top:1px dashed var(--line);font-size:14px;color:var(--soft)}
+#lijnen em{position:absolute;left:-34px;top:-11px;font-style:normal}
+#uren span{position:absolute;bottom:0;transform:translateX(-50%);font-size:14px;color:var(--soft)}
+#kwartier{color:var(--soft);font-size:16px;margin:8px 0 0;min-height:24px}
+details{margin:0 0 24px}
+summary{min-height:46px;display:flex;align-items:center;cursor:pointer;border-bottom:1px solid var(--track)}
+summary::after{content:'+';margin-left:auto;font-size:24px}
+details[open] summary::after{content:'\2212'}
+table{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:7px 4px;font-weight:400}
+th{color:var(--soft)}th:first-child{text-align:left}
+td.aan{color:var(--on);background:var(--acc)}
 ul{list-style:none;margin:24px 0;padding:0}
 li{display:grid;grid-template-columns:1fr 104px 64px;padding:11px 0;border-bottom:1px solid var(--track);font-variant-numeric:tabular-nums}
 li b,li :last-child{text-align:right}
@@ -45,16 +57,17 @@ small{display:block;color:var(--soft);font-size:14px;margin-top:22px}
   <p id="prijs">&nbsp;</p>
   <p id="laagst"></p>
   <p id="melding" hidden></p>
-  <div id="staven" role="img" aria-label="Stroomprijs per uur"></div>
-  <div class="as"><span id="begin">nu</span><span id="eind"></span></div>
+  <div id="grafiek"><div id="lijnen"></div><div id="staven" role="img" aria-label="Stroomprijs per kwartier"></div><div id="uren"></div></div>
+  <p id="kwartier"></p>
   <ul id="lijst"></ul>
+  <details><summary>Alle prijzen per kwartier</summary><table><thead><tr><th>uur</th><th>:00</th><th>:15</th><th>:30</th><th>:45</th></tr></thead><tbody id="tabel"></tbody></table></details>
   <fieldset id="duur"><legend>Hoe lang duurt de was?</legend>
     <button type="button" data-u="1">1 uur</button><button type="button" data-u="2">2 uur</button><button type="button" data-u="3">3 uur</button></fieldset>
-  <small>Binnen de periode kost een was hoogstens 2 ct per kWh meer dan op het goedkoopste moment. Beursprijs met btw, zonder energiebelasting en opslag van de leverancier. Prijzen van EnergyZero. De prijzen van morgen komen meestal in de loop van de middag.</small>
+  <small>Binnen de periode kost een was hoogstens 2 ct per kWh meer dan op het goedkoopste moment. Prijzen per kWh, met energiebelasting en btw. De opslag van je leverancier zit er niet in. Prijzen van EnergyZero. De prijzen van morgen komen meestal in de loop van de middag.</small>
 </main>
 <script>
 {
-  const UUR = 36e5, $ = id => document.getElementById(id);
+  const UUR = 36e5, KWART = 9e5, $ = id => document.getElementById(id);
   const lees = (k, d) => { try { return JSON.parse(localStorage.getItem('was-' + k)) ?? d; } catch { return d; } };
   const bewaar = (k, v) => { try { localStorage.setItem('was-' + k, JSON.stringify(v)); } catch {} };
   const delen = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
@@ -62,24 +75,25 @@ small{display:block;color:var(--soft);font-size:14px;margin-top:22px}
   const klok = t => String(lokaal(t).uur).padStart(2, '0') + ':' + String(new Date(t).getMinutes()).padStart(2, '0');
   const MARGE = 2;   // starttijden tot 2 cent per kWh boven de laagste prijs tellen als even goed
   const MAX_TIMER = 24;   // de meeste timers gaan tot 24 uur
+  const precies = p => p.toFixed(1).replace('.', ',');
   const ct = p => Math.round(p) + ' ct';
   const DEEL = [[7, 'vannacht', 'vannacht'], [12, 'vanochtend', 'morgenochtend'], [18, 'vanmiddag', 'morgenmiddag'], [24, 'vanavond', 'morgenavond']];
 
-  let uren = lees('prijzen', []), duur = lees('duur', 2), mislukt = false, bezig = false;
+  let uren = lees('kwartieren', []), duur = lees('duur', 2), mislukt = false, bezig = false;
   if (!Array.isArray(uren)) uren = [];
   if (![1, 2, 3].includes(duur)) duur = 2;
 
   function teken() {
-    const h0 = Math.floor(Date.now() / UUR) * UUR, komend = uren.filter(([t]) => t >= h0), prijs = new Map(komend), nu = lokaal(h0).dag;
+    const h0 = Math.floor(Date.now() / KWART) * KWART, komend = uren.filter(([t]) => t >= h0), prijs = new Map(komend), nu = lokaal(h0).dag;
     for (const b of $('duur').querySelectorAll('button')) b.setAttribute('aria-pressed', +b.dataset.u === duur);
     const starts = [], straks = Math.floor(Date.now() / 6e4) * 6e4;
-    // Gemiddelde prijs van een was die op t begint. Een was die om 11:40 start, telt 20 minuten van het ene uur en 40 van het laatste.
+    // Gemiddelde prijs van een was die op t begint. Elk kwartier telt mee voor het deel waarin de was draait.
     const kosten = t => {
       const eind = t + duur * UUR;
       let som = 0;
-      for (let u = Math.floor(t / UUR) * UUR; u < eind; u += UUR) {
+      for (let u = Math.floor(t / KWART) * KWART; u < eind; u += KWART) {
         if (!prijs.has(u)) return null;
-        som += prijs.get(u) * (Math.min(eind, u + UUR) - Math.max(t, u)) / UUR;
+        som += prijs.get(u) * (Math.min(eind, u + KWART) - Math.max(t, u)) / UUR;
       }
       return Math.round(som / duur * 100) / 100;
     };
@@ -104,7 +118,7 @@ small{display:block;color:var(--soft);font-size:14px;margin-top:22px}
       while (goed(starts[van.n - 1])) van = starts[van.n - 1];
       while (goed(starts[tot.n + 1])) tot = starts[tot.n + 1];
       einde = tot.t;
-      const KWART = 9e5, laatste = straks + MAX_TIMER * UUR;
+      const laatste = straks + MAX_TIMER * UUR;
       if (!van.n) for (let t = (Math.floor(einde / KWART) + 1) * KWART; t <= laatste; t += KWART) {   // wie nu start, rekent met de klok: tot op het kwartier
         const p = kosten(t);
         if (p === null || p > beste.p + MARGE) break;
@@ -119,16 +133,31 @@ small{display:block;color:var(--soft);font-size:14px;margin-top:22px}
       else if (tot.n === starts.length - 1 && tot.n >= 3) toon('Wasmachine', 'Maakt niet uit', 'start tussen nu en ' + eindTekst, prijs, laagst);
       else toon('Zet de wasmachine aan', 'Nu tot ' + klok(einde), 'laatste start: ' + eindTekst, prijs, laagst);
     }
-    const laag = Math.min(0, ...komend.map(x => x[1])), hoog = Math.max(1, ...komend.map(x => x[1]));
+    const binnen = t => beste && Math.min(einde + duur * UUR, t + KWART) - Math.max(van.n ? van.t : h0, t) >= KWART / 2;
+    // De schaal begint net onder de laagste prijs, anders verdwijnen de verschillen naast de vaste belasting. Hij beslaat altijd minstens 10 cent.
+    const waarden = komend.map(x => x[1]), bodem = Math.floor((Math.min(...waarden) - 3) / 5) * 5, top = Math.max(Math.ceil(Math.max(...waarden) + .5), bodem + 10), hoogte = p => (p - bodem) / (top - bodem) * 100;
+    $('grafiek').hidden = !komend.length;
     $('staven').replaceChildren(...komend.map(([t, p]) => {
       const i = document.createElement('i');
-      i.style.height = Math.max(4, (p - laag) / (hoog - laag) * 100) + '%';
-      i.title = klok(t) + ' ' + ct(p);
-      if (beste && Math.min(einde + duur * UUR, t + UUR) - Math.max(van.t, t) >= UUR / 2) i.className = 'aan';
+      i.style.height = hoogte(p) + '%';
+      if (binnen(t)) i.className = 'aan';
       return i;
     }));
-    $('begin').textContent = komend.length && komend[0][0] === h0 ? 'nu ' + ct(komend[0][1]) : 'nu';
-    $('eind').textContent = komend.length ? 'tot ' + klok(komend.at(-1)[0] + UUR) : '';
+    const merk = (tekst, kant, waarde, tag) => { const e = document.createElement('span'); e.style[kant] = waarde; if (tag) { const m = document.createElement(tag); m.textContent = tekst; e.append(m); } else e.textContent = tekst; return e; };
+    const lijnen = [];
+    if (komend.length) for (let p = bodem + 5; p <= top; p += top - bodem > 30 ? 10 : 5) lijnen.push(merk(p + ' ct', 'top', (100 - hoogte(p)) * 146 / 100 + 'px', 'em'));
+    $('lijnen').replaceChildren(...lijnen);
+    const stap = komend.length > 64 ? 6 : 3;
+    $('uren').replaceChildren(...komend.flatMap(([t], i) => { const x = i / komend.length * 100; return klok(t).endsWith(':00') && lokaal(t).uur % stap === 0 && x > 3 && x < 95 ? [merk(klok(t), 'left', x + '%')] : []; }));
+    $('kwartier').textContent = komend.length ? 'Nu ' + precies(komend[0][1]) + ' ct. Tik op de grafiek voor een ander kwartier.' : '';
+    const rijen = new Map();
+    for (const [t, p] of komend) { const u = Math.floor(t / UUR) * UUR; if (!rijen.has(u)) rijen.set(u, Array(4).fill(null)); rijen.get(u)[(t - u) / KWART] = [t, p]; }
+    $('tabel').replaceChildren(...[...rijen].map(([u, vier]) => {
+      const tr = document.createElement('tr'), th = document.createElement('th');
+      th.textContent = (lokaal(u).dag > nu ? 'morgen ' : '') + klok(u).slice(0, 2);
+      tr.append(th, ...vier.map(v => { const td = document.createElement('td'); if (v) { td.textContent = precies(v[1]); if (binnen(v[0])) td.className = 'aan'; } return td; }));
+      return tr;
+    }));
     const groepen = new Map();
     for (const s of starts) groepen.set(s.deel, [...(groepen.get(s.deel) ?? []), s]);
     $('lijst').replaceChildren(...[...groepen.values()].map(min).map(s => {
@@ -139,17 +168,29 @@ small{display:block;color:var(--soft);font-size:14px;margin-top:22px}
     }));
   }
 
+  $('staven').addEventListener('pointerdown', e => {
+    const vak = $('staven').getBoundingClientRect(), nu0 = Math.floor(Date.now() / KWART) * KWART, lijst = uren.filter(([t]) => t >= nu0), x = lijst[Math.min(lijst.length - 1, Math.max(0, Math.floor((e.clientX - vak.left) / vak.width * lijst.length)))];
+    if (x) $('kwartier').textContent = (lokaal(x[0]).dag > lokaal(nu0).dag ? 'Morgen ' : 'Vandaag ') + klok(x[0]) + ' tot ' + klok(x[0] + KWART) + ': ' + precies(x[1]) + ' ct';
+  });
+
   let laatst = 0;
   async function haal() {
     if (bezig) return;
     bezig = true; laatst = Date.now(); teken();
     try {
-      const h0 = Math.floor(Date.now() / UUR) * UUR, van = h0 - lokaal(h0).uur * UUR;
-      const r = await fetch('https://api.energyzero.nl/v1/energyprices?fromDate=' + new Date(van).toISOString() + '&tillDate=' + new Date(van + 48 * UUR - 1).toISOString() + '&interval=4&usageType=1&inclBtw=true', { cache: 'no-store' });
-      if (!r.ok) throw new Error(r.status);
-      const nieuw = ((await r.json()).Prices ?? []).map(p => [Date.parse(p.readingDate), p.price * 100]).filter(([t, p]) => Number.isFinite(t) && Number.isFinite(p)).sort((a, b) => a[0] - b[0]);
+      const h0 = Math.floor(Date.now() / KWART) * KWART, alles = new Map();
+      // Per dag een verzoek. De prijzen van morgen kunnen nog ontbreken, dat is geen fout.
+      const dag = async d => {
+        const r = await fetch('https://public.api.energyzero.nl/public/v1/prices?energyType=ENERGY_TYPE_ELECTRICITY&date=' + d.dag.slice(6) + '-' + d.dag.slice(4, 6) + '-' + d.dag.slice(0, 4) + '&interval=INTERVAL_QUARTER', { cache: 'no-store' });
+        if (!r.ok) throw new Error(r.status);
+        for (const x of (await r.json()).all_in_with_vat ?? []) alles.set(Date.parse(x.start), Number(x.price?.value ?? NaN) * 100);   // met energiebelasting en btw
+      };
+      const vandaag = lokaal(h0); let m = h0; while (lokaal(m).dag === vandaag.dag) m += UUR;
+      const uitslag = await Promise.allSettled([dag(vandaag), dag(lokaal(m))]);
+      if (uitslag[0].status === 'rejected') throw uitslag[0].reason;
+      const nieuw = [...alles].filter(([t, p]) => Number.isFinite(t) && Number.isFinite(p)).sort((a, b) => a[0] - b[0]);
       if (!nieuw.some(([t]) => t >= h0)) throw new Error('leeg');
-      uren = nieuw; mislukt = false; bewaar('prijzen', uren);
+      uren = nieuw; mislukt = false; bewaar('kwartieren', uren);
     } catch { mislukt = true; }
     bezig = false; teken();
   }
